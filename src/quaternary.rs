@@ -62,6 +62,18 @@ impl QuatState {
         let value = sum % 4;
         (Self::from(value), Self::from(carry))
     }
+
+    /// Modulo-4 addition returning wrapped value (0..3) and carry (0..1)
+    pub fn add_mod4(self, other: Self) -> (Self, u8) {
+        let sum = (self as u8) + (other as u8);
+        (Self::from(sum & 0b11), sum >> 2)
+    }
+
+    /// Logical implication in 4-valued logic: (~a) q_or b
+    pub fn q_implies(self, other: Self) -> Self {
+        self.not().q_or(other)
+    }
+
 }
 
 /// Packs 4 quaternary values (2 bits each) into a single u8 (75% memory saving)[cite: 9, 10].
@@ -132,4 +144,37 @@ impl PackedQuads {
             self.get(3),
         ]
     }
+
+    /// Fast branchless SWAR bitwise NOT across all four 2-bit lanes
+    #[inline]
+    pub fn swar_not(&self) -> Self {
+        Self {
+            data: self.data ^ 0b11_11_11_11,
+        }
+    }
+
+    /// Fast SWAR bitwise AND across all four 2-bit lanes
+    #[inline]
+    pub fn swar_and(&self, other: &Self) -> Self {
+        Self {
+            data: self.data & other.data,
+        }
+    }
+
+    /// Fast SWAR bitwise OR across all four 2-bit lanes
+    #[inline]
+    pub fn swar_or(&self, other: &Self) -> Self {
+        Self {
+            data: self.data | other.data,
+        }
+    }
+
+    /// Fast SWAR bitwise XOR across all four 2-bit lanes
+    #[inline]
+    pub fn swar_xor(&self, other: &Self) -> Self {
+        Self {
+            data: self.data ^ other.data,
+        }
+    }
+    
 }

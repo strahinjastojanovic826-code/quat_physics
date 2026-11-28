@@ -14,26 +14,34 @@
 * **Full Quaternary Operators**: Comprehensive many-valued logic operations including `AND`, `OR`, `XOR`, and multiplication with carry.
 * **SIMD-Within-A-Register (SWAR) Optimization**: High-performance batch transformations processing 4 packed quaternary states concurrently inside a single `u8` register.
 * **Advanced Quaternary Materials Engine**: Maps 2-bit states to multi-parameter physical properties (restitution, friction, drag, and plasticity).
+* **Spatial Hashing Broad-Phase (`SpatialHashGrid`)**: Accelerates neighbor candidate lookup across 3D grid cells and 26 neighboring cells for collision resolution.
+* **Sub-Stepped Integration & Drag**: Supports multi-substep simulation advances (`step_substepped`) and material-based velocity drag (`apply_material_drag`) for improved stability.
+* **ECS SoA Bridge (`World`)**: Provides structure-of-arrays particle storage with synchronization helpers to and from `PhysicsWorld`.
+* **JSON Snapshots**: Supports serializing and restoring `PhysicsWorld` simulation state (`to_json` / `from_json`) for save/load, replay, and debugging.
 
 ---
 
 ## Benchmark
 
-| Test Name | Category | Operations / Iterations | Execution Time | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| `test_01_quaternary_basic` | Quaternary Logic | Basic state initialization | $1.6\ \mu\text{s}$ | **PASSED**[cite: 18] |
-| `test_02_packed_quads_array` | Quaternary Logic | Array to packed conversion & indexing | $5.1\ \mu\text{s}$ | **PASSED**[cite: 18] |
-| `test_03_vector_magnitude` | 3D Math / Vectors | Magnitude & squared magnitude | $500\ \text{ns}$ | **PASSED**[cite: 18] |
-| `test_04_vector_operators` | 3D Math / Vectors | Addition & scalar multiplication | $200\ \text{ns}$ | **PASSED**[cite: 18] |
-| `test_05_vector_products` | 3D Math / Vectors | Dot & Cross products | $100\ \text{ns}$ | **PASSED**[cite: 18] |
-| `test_06_particle_integration` | Physics Core | Force application & integration | $500\ \text{ns}$ | **PASSED**[cite: 18] |
-| `test_07_immovable_particle_mass_zero` | Physics Core | Zero-mass / static collision check | $400\ \text{ns}$ | **PASSED**[cite: 18] |
-| `test_08_physics_world_gravity` | Physics World | Global gravity simulation step | $8.2\ \mu\text{s}$ | **PASSED**[cite: 18] |
-| `test_09_quaternary_boundary_collision` | Collision System | Boundary collision & quaternary restitution | $1.5\ \mu\text{s}$ | **PASSED**[cite: 18] |
-| `test_10_high_stress_multi_particle_cluster` | Collision & Stress | 10 particles, 50 heavy frames, overlap stress | $129.5\ \mu\text{s}$ | **PASSED**[cite: 18] |
-| `test_11_quaternary_operators_and_benchmark` | Quaternary Logic | 100,000 AND/OR/XOR/Mul operations | $3.611\ \text{ms}$ | **PASSED**[cite: 18] |
-| `test_12_simd_packed_quads_and_benchmark` | SIMD / SWAR | 100,000 batched register-level operations | $7.748\ \text{ms}$ | **PASSED**[cite: 18] |
-| `test_13_quat_materials_and_benchmark` | Materials Engine | 100,000 material lookups & combinations | $1.201\ \text{ms}$ | **PASSED**[cite: 18] |
+| # | Test / Benchmark Name | Status | Measured Time | Workload / Details & Output |
+| :- | :--- | :---: | :--- | :--- |
+| 1 | `test_01_quaternary_basic` | `ok` | `10.4µs` | Basic `QuatState` conversion & equality checks |
+| 2 | `test_02_packed_quads_array` | `ok` | `14.5µs` | `PackedQuads` array conversion & lane getters |
+| 3 | `test_03_vector_magnitude` | `ok` | `7.7µs` | `Vector3` construction, `magnitude`, and `magnitude_squared` |
+| 4 | `test_04_vector_operators` | `ok` | `200ns` | `Vector3` arithmetic & scalar scaling |
+| 5 | `test_05_vector_products` | `ok` | `200ns` | `Vector3` dot and cross products |
+| 6 | `test_06_particle_integration` | `ok` | `400ns` | Force application, acceleration, velocity & position integration |
+| 7 | `test_07_immovable_particle_mass_zero` | `ok` | `8.1µs` | Zero-mass (`inverse_mass == 0.0`) static particle behavior |
+| 8 | `test_08_physics_world_gravity` | `ok` | `39.1µs` | `PhysicsWorld` global gravity step |
+| 9 | `test_09_quaternary_boundary_collision` | `ok` | `2.4µs` | Boundary collision with quaternary restitution (`QuatState::Three`) |
+| 10 | `test_10_high_stress_multi_particle_cluster` | `ok` | `257.6µs` | 50 steps, 10 overlapping particles with mixed quaternary states |
+| 11 | `test_11_quaternary_operators_and_benchmark` | `ok` | `3.876ms` | 100,000 quaternary logic operations (`Dummy result: Zero`) |
+| 12 | `test_12_simd_packed_quads_and_benchmark` | `ok` | `7.8789ms` | 100,000 SIMD/SWAR `PackedQuads` iterations (`Final data: 228`) |
+| 13 | `test_13_quat_materials_and_benchmark` | `ok` | `1.5263ms` | 100,000 material lookups & combinations (`Checksum: 39988.465`) |
+| 14 | `test_14_broad_phase_collisions_and_benchmark` | `ok` | `1.0908ms` | Broad-phase collisions with 64 particles |
+| 15 | `test_15_substepped_simulation_and_benchmark` | `ok` | `63.7µs` | Sub-stepped simulation with material drag |
+| 16 | `test_16_ecs_world_sync_and_benchmark` | `ok` | `3.2µs` | ECS `World` <-> `PhysicsWorld` synchronization |
+| 17 | `test_17_json_snapshot_roundtrip_and_benchmark` | `ok` | `249.7µs` | JSON serialization & deserialization round-trip |
 
 ## Licensing
 
@@ -65,7 +73,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-quat_physics = "0.4.0"
+quat_physics = "0.5.0"
 ```
 
 ---
@@ -133,6 +141,47 @@ fn main() {
     println!("Inverted packed quads raw data: {}", inverted.raw());
 }
 ```
+
+### ⚡ Broad-Phase Collisions, Sub-Stepping & JSON Snapshot
+
+```rust
+use quat_physics::collision::CollisionSystem;
+use quat_physics::physics::{Particle, PhysicsWorld};
+use quat_physics::quaternary::QuatState;
+use quat_physics::vector::Vector3;
+
+fn main() {
+    let mut world = PhysicsWorld::new(
+        Vector3::new(0.0, -9.81, 0.0),
+        Vector3::new(-10.0, -10.0, -10.0),
+        Vector3::new(10.0, 10.0, 10.0),
+    );
+
+    let mut p = Particle::new(
+        Vector3::new(0.0, 3.0, 0.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        1.0,
+        0.5,
+    );
+    p.compressed_states.set(0, QuatState::Two);
+    world.add_particle(p);
+
+    // Sub-stepped integration with material drag
+    world.step_substepped(0.016, 4, 1.0);
+
+    // Broad-phase collision pass using SpatialHashGrid + QuatMaterial
+    CollisionSystem::resolve_collisions_broad_phase(
+        &mut world.particles,
+        world.bounds_min,
+        world.bounds_max,
+        1.0,
+    );
+
+    // Serialize and restore world snapshot
+    let json = world.to_json().expect("Failed to serialize snapshot");
+    let restored = PhysicsWorld::from_json(&json).expect("Failed to restore snapshot");
+    println!("Restored particles: {}", restored.particles.len());
+}
 
 ---
 

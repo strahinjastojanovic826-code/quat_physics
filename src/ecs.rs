@@ -1,5 +1,6 @@
 use crate::vector::Vector3;
 use crate::quaternary::PackedQuads;
+use crate::physics::PhysicsWorld;
 
 pub type EntityId = usize;
 
@@ -47,5 +48,33 @@ impl World {
 
     pub fn len(&self) -> usize {
         self.entities_count
+    }
+
+    /// Bridges ECS SoA storage into a PhysicsWorld snapshot for simulation execution
+    pub fn to_physics_world(&self, gravity: Vector3, bounds_min: Vector3, bounds_max: Vector3) -> PhysicsWorld {
+        let mut world = PhysicsWorld::new(gravity, bounds_min, bounds_max);
+        for i in 0..self.entities_count {
+            let mut p = crate::physics::Particle::new(
+                self.positions[i],
+                self.velocities[i],
+                self.masses[i],
+                self.radii[i],
+            );
+            p.acceleration = self.accelerations[i];
+            p.compressed_states = self.materials[i];
+            world.add_particle(p);
+        }
+        world
+    }
+
+    /// Writes updated particle state back into the SoA arrays
+    pub fn sync_from_physics_world(&mut self, world: &PhysicsWorld) {
+        let count = self.entities_count.min(world.particles.len());
+        for i in 0..count {
+            self.positions[i] = world.particles[i].position;
+            self.velocities[i] = world.particles[i].velocity;
+            self.accelerations[i] = world.particles[i].acceleration;
+            self.materials[i] = world.particles[i].compressed_states;
+        }
     }
 }

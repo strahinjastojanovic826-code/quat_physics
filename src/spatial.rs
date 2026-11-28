@@ -49,4 +49,13 @@ impl SpatialHashGrid {
         }
         neighbors
     }
+
+    /// Collects unique candidate entity indices from the cell and 26 neighboring cells
+    pub fn get_unique_neighbors(&self, pos: &Vector3) -> Vec<usize> {
+        let mut candidates = self.get_neighbors(pos);
+        candidates.sort_unstable();
+        candidates.dedup();
+        candidates
+    }
+    
 }

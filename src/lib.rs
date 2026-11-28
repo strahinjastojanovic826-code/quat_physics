@@ -325,4 +325,155 @@ mod tests {
         let duration = start.elapsed();
         println!("[BENCHMARK] 100,000 Material Lookups & Combinations took: {:?}. Checksum: {}", duration, total_restitution);
     }
+
+    // =========================================================================
+    // 14. TEST & BENCHMARK: Broad-Phase Collisions & Material Friction
+    // =========================================================================
+    #[test]
+    fn test_14_broad_phase_collisions_and_benchmark() {
+        let start = std::time::Instant::now();
+
+        let mut particles = Vec::new();
+        for i in 0..64 {
+            let offset = (i as f32) * 0.4;
+            let mut p = Particle::new(
+                Vector3::new(offset, 1.0, 0.0),
+                Vector3::new(-1.5, 0.0, 0.0),
+                1.0,
+                0.35,
+            );
+            p.compressed_states.set(0, QuatState::from((i % 4) as u8));
+            particles.push(p);
+        }
+
+        CollisionSystem::resolve_collisions_broad_phase(
+            &mut particles,
+            Vector3::new(-10.0, -10.0, -10.0),
+            Vector3::new(10.0, 10.0, 10.0),
+            1.0,
+        );
+
+        for p in &particles {
+            assert!(
+                p.position.x.is_finite()
+                    && p.position.y.is_finite()
+                    && p.position.z.is_finite()
+                    && p.velocity.x.is_finite()
+            );
+            let eps = 1.0;
+            assert!(
+                p.position.x >= -10.0 + p.radius - eps
+                    && p.position.x <= 10.0 - p.radius + eps
+            );
+        }
+
+        let duration = start.elapsed();
+        println!(
+            "[BENCHMARK] test_14_broad_phase_collisions (64 particles) took: {:?}",
+            duration
+        );
+    }
+
+    // =========================================================================
+    // 15. TEST & BENCHMARK: Sub-Stepped Simulation & Material Drag
+    // =========================================================================
+    #[test]
+    fn test_15_substepped_simulation_and_benchmark() {
+        let start = std::time::Instant::now();
+
+        let mut world = PhysicsWorld::new(
+            Vector3::new(0.0, -9.81, 0.0),
+            Vector3::new(-5.0, -5.0, -5.0),
+            Vector3::new(5.0, 5.0, 5.0),
+        );
+
+        let mut p = Particle::new(
+            Vector3::new(0.0, 2.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            1.0,
+            0.25,
+        );
+        p.compressed_states.set(0, QuatState::Two);
+        world.add_particle(p);
+
+        world.step_substepped(0.1, 4, 1.0);
+
+        assert!(world.particles[0].position.y < 2.0);
+        assert!(world.particles[0].velocity.x < 1.0);
+
+        let duration = start.elapsed();
+        println!(
+            "[BENCHMARK] test_15_substepped_simulation took: {:?}",
+            duration
+        );
+    }
+
+    // =========================================================================
+    // 16. TEST & BENCHMARK: ECS World <-> PhysicsWorld Sync
+    // =========================================================================
+    #[test]
+    fn test_16_ecs_world_sync_and_benchmark() {
+        let start = std::time::Instant::now();
+
+        let mut ecs_world = crate::ecs::World::new();
+        let mut mat = PackedQuads::new();
+        mat.set(0, QuatState::One);
+
+        let id = ecs_world.spawn_particle(
+            Vector3::new(0.0, 3.0, 0.0),
+            Vector3::zero(),
+            2.0,
+            0.5,
+            mat,
+        );
+        assert_eq!(id, 0);
+
+        let mut phys_world = ecs_world.to_physics_world(
+            Vector3::new(0.0, -9.81, 0.0),
+            Vector3::new(-10.0, -10.0, -10.0),
+            Vector3::new(10.0, 10.0, 10.0),
+        );
+        phys_world.step(0.05);
+        ecs_world.sync_from_physics_world(&phys_world);
+
+        assert!(ecs_world.positions[0].y < 3.0);
+
+        let duration = start.elapsed();
+        println!("[BENCHMARK] test_16_ecs_world_sync took: {:?}", duration);
+    }
+
+    // =========================================================================
+    // 17. TEST & BENCHMARK: JSON Snapshot Round-Trip
+    // =========================================================================
+    #[test]
+    fn test_17_json_snapshot_roundtrip_and_benchmark() {
+        let start = std::time::Instant::now();
+
+        let mut world = PhysicsWorld::new(
+            Vector3::new(0.0, -9.81, 0.0),
+            Vector3::new(-10.0, -10.0, -10.0),
+            Vector3::new(10.0, 10.0, 10.0),
+        );
+        let p = Particle::new(
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(0.5, -1.0, 0.0),
+            1.5,
+            0.4,
+        );
+        world.add_particle(p);
+
+        let json = world.to_json().expect("Failed to serialize PhysicsWorld");
+        let restored = PhysicsWorld::from_json(&json).expect("Failed to deserialize PhysicsWorld");
+
+        assert_eq!(restored.particles.len(), 1);
+        assert_eq!(restored.particles[0].position, Vector3::new(1.0, 2.0, 3.0));
+        assert_eq!(restored.particles[0].velocity, Vector3::new(0.5, -1.0, 0.0));
+
+        let duration = start.elapsed();
+        println!(
+            "[BENCHMARK] test_17_json_snapshot_roundtrip took: {:?}",
+            duration
+        );
+    }
+     
 }
